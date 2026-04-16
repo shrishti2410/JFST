@@ -1,0 +1,10 @@
+venv/
+backend/venv/
+
+.env
+backend/.env
+
+__pycache__/
+*.pyc
+
+uvicorn_test.log
