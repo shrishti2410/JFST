@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<!--
+  index.html — Stock Portfolio Assistant Dashboard
+  Assignment 1 & 2: Semantic HTML5, forms, tables, client-side validation
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portfolio Assistant — NSE/BSE Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     HEADER
+     ══════════════════════════════════════════════════════ -->
+<header class="app-header">
+  <div class="header-brand">
+    <div class="header-logo">
+      <!-- Candlestick chart SVG icon -->
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="8" width="3.5" height="8" rx="0.5" fill="currentColor" opacity="0.8"/>
+        <line x1="5.75" y1="4" x2="5.75" y2="8"/>
+        <line x1="5.75" y1="16" x2="5.75" y2="20"/>
+        <rect x="10.25" y="4" width="3.5" height="11" rx="0.5" fill="currentColor"/>
+        <line x1="12" y1="2" x2="12" y2="4"/>
+        <line x1="12" y1="15" x2="12" y2="18"/>
+        <rect x="16.5" y="9" width="3.5" height="6" rx="0.5" fill="currentColor" opacity="0.8"/>
+        <line x1="18.25" y1="6" x2="18.25" y2="9"/>
+        <line x1="18.25" y1="15" x2="18.25" y2="19"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Portfolio Assistant</h1>
+      <span class="subtitle">NSE · BSE · Indian Equities</span>
+    </div>
+  </div>
+
+  <div class="header-right">
+    <!-- Market status pill — toggled by JS based on IST time -->
+    <div class="market-status-pill market-status-closed" id="market-status-pill">
+      <span class="market-dot" id="market-dot"></span>
+      <span id="market-label">NSE Closed</span>
+    </div>
+
+    <!-- IST clock — updated every second by JS -->
+    <span class="ist-clock" id="ist-clock">--:--:-- IST</span>
+
+    <!--
+      WebSocket status indicator — Assignment 5.
+      The dot colour is driven by CSS classes toggled by setWsStatus() in JS.
+        .ws-connecting  → yellow, pulsing
+        .ws-connected   → green,  pulsing
+        .ws-disconnected→ red,    solid
+    -->
+    <span class="ws-status" id="ws-status" title="WebSocket live price feed">
+      <span class="ws-dot ws-connecting" id="ws-dot"></span>
+      <span id="ws-label">Connecting…</span>
+    </span>
+
+    <div class="header-actions">
+      <button class="btn btn-zerodha-sync" id="btn-sync-zerodha"
+              onclick="syncZerodha()" title="Pull latest holdings from Zerodha">
+        <!-- Refresh/sync icon -->
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="23 4 23 10 17 10"/>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+        </svg>
+        Sync Zerodha
+      </button>
+      <button class="btn btn-secondary" id="btn-refresh-analysis"
+              onclick="refreshAllAnalysis()">
+        Refresh Analysis
+      </button>
+      <button class="btn btn-primary" id="btn-ai-portfolio"
+              onclick="aiPortfolioAnalysis()">
+        AI Portfolio Report
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- Summary cards rendered by React SummaryCards component (app.js) -->
+  <div id="summary-root"></div>
+
+  <!-- Holdings table rendered by React HoldingsTable component (app.js) -->
+  <div id="holdings-root"></div>
+
+  <!-- ══════════════════════════════════════════════════
+       ANALYZE ANY STOCK
+       Assignment 2: HTML5 datalist autocomplete, form validation
+       Assignment 3: AJAX result area updated without page refresh
+       ══════════════════════════════════════════════════ -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>
+        <svg class="panel-icon" width="15" height="15" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        Analyze Any Stock
+      </h2>
+      <span class="panel-meta">Any NSE / BSE ticker — no need to add it to your portfolio</span>
+    </div>
+    <div class="panel-body">
+
+      <form id="ext-form" novalidate onsubmit="handleExternalSubmit(event)">
+        <div class="ext-search-row">
+
+          <div class="form-group" id="grp-ext-ticker" style="flex:1;min-width:0">
+            <label for="ext-ticker">Ticker Symbol</label>
+            <!--
+              list="nse-suggestions" wires this input to the <datalist> below.
+              HTML5 datalist — Assignment 2 concept.
+            -->
+            <input id="ext-ticker"
+                   type="text"
+                   list="nse-suggestions"
+                   placeholder="e.g. INFY.NS or TCS.NS — Press Enter to analyze"
+                   maxlength="10"
+                   required
+                   autocomplete="off"
+                   spellcheck="false" />
+            <span class="field-error" id="err-ext-ticker"></span>
+          </div>
+
+          <div class="ext-btn-wrap">
+            <label style="visibility:hidden;font-size:.68rem">go</label>
+            <button class="btn btn-primary" type="submit" id="btn-ext-analyze">
+              Analyze
+            </button>
+          </div>
+
+        </div>
+
+        <!--
+          HTML5 <datalist> — Assignment 2 concept.
+          Popular NSE large-cap and mid-cap stocks.
+        -->
+        <datalist id="nse-suggestions">
+          <option value="RELIANCE.NS">Reliance Industries</option>
+          <option value="TCS.NS">Tata Consultancy Services</option>
+          <option value="INFY.NS">Infosys</option>
+          <option value="HDFCBANK.NS">HDFC Bank</option>
+          <option value="WIPRO.NS">Wipro</option>
+          <option value="ICICIBANK.NS">ICICI Bank</option>
+          <option value="SBIN.NS">State Bank of India</option>
+          <option value="BAJFINANCE.NS">Bajaj Finance</option>
+          <option value="HINDUNILVR.NS">Hindustan Unilever</option>
+          <option value="ADANIENT.NS">Adani Enterprises</option>
+          <option value="TATAMOTORS.NS">Tata Motors</option>
+          <option value="MARUTI.NS">Maruti Suzuki</option>
+          <option value="ONGC.NS">Oil &amp; Natural Gas Corp</option>
+          <option value="NTPC.NS">NTPC</option>
+          <option value="POWERGRID.NS">Power Grid Corp</option>
+          <option value="SUNPHARMA.NS">Sun Pharmaceutical</option>
+          <option value="DRREDDY.NS">Dr. Reddy's Laboratories</option>
+          <option value="CIPLA.NS">Cipla</option>
+          <option value="NESTLEIND.NS">Nestle India</option>
+          <option value="ASIANPAINT.NS">Asian Paints</option>
+          <option value="TITAN.NS">Titan Company</option>
+          <option value="BAJAJFINSV.NS">Bajaj Finserv</option>
+          <option value="AXISBANK.NS">Axis Bank</option>
+          <option value="KOTAKBANK.NS">Kotak Mahindra Bank</option>
+          <option value="LT.NS">Larsen &amp; Toubro</option>
+          <option value="M&M.NS">Mahindra &amp; Mahindra</option>
+          <option value="ULTRACEMCO.NS">UltraTech Cement</option>
+          <option value="JSWSTEEL.NS">JSW Steel</option>
+          <option value="TECHM.NS">Tech Mahindra</option>
+          <option value="HCLTECH.NS">HCL Technologies</option>
+        </datalist>
+      </form>
+
+      <!--
+        Results area — Assignment 3: this div is updated by analyzeExternalStock()
+        via XMLHttpRequest WITHOUT reloading the page.
+      -->
+      <div id="ext-result" style="display:none"></div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════
+       AI STRATEGY BUILDER
+       Assignment 4: MVC pattern
+       Assignment 5-RMI: parse_strategy() calls Groq as remote object
+       ══════════════════════════════════════════════════ -->
+  <div class="panel" id="strategy-panel">
+    <div class="panel-header">
+      <h2>
+        <svg class="panel-icon" width="15" height="15" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+        AI Strategy Builder
+      </h2>
+      <span class="panel-meta">Assignment 4 MVC · Assignment 5-RMI concept · Groq LLaMA 3</span>
+    </div>
+    <div class="panel-body">
+
+      <!-- ── Input form ─────────────────────────────────────────────────── -->
+      <div class="strategy-input-section">
+        <div class="form-group" id="grp-strategy-text">
+          <label for="strategy-text">
+            Describe your trading rule in plain English
+          </label>
+          <textarea id="strategy-text"
+                    rows="3"
+                    maxlength="300"
+                    placeholder="e.g. If INFY drops 5%, buy 10 shares"></textarea>
+          <span class="field-error" id="err-strategy-text"></span>
+        </div>
+
+        <!-- Example pills — click to fill the textarea -->
+        <div class="strategy-examples">
+          <span class="example-label">Try:</span>
+          <button class="strategy-example-btn"
+                  onclick="fillStrategyExample(this)">
+            If INFY drops 5%, buy 10 shares
+          </button>
+          <button class="strategy-example-btn"
+                  onclick="fillStrategyExample(this)">
+            Sell all TCS if it rises 15%
+          </button>
+          <button class="strategy-example-btn"
+                  onclick="fillStrategyExample(this)">
+            Buy 5 HDFCBANK when it crosses moving average
+          </button>
+        </div>
+
+        <div class="strategy-btn-row">
+          <button class="btn btn-primary" id="btn-parse-save"
+                  onclick="parseAndSaveStrategy()">
+            Parse &amp; Save
+          </button>
+          <span class="strategy-rmi-note">
+            <!--
+              Assignment 5-RMI: the "Parse" step is a remote method call —
+              natural language is sent to Groq LLaMA 3 which acts as the remote
+              object (QuizImpl analogy), returning structured trading JSON.
+            -->
+            Remote parse via Groq API (RMI concept)
+          </span>
+        </div>
+
+        <!-- Parsed result confirmation — shown after a successful parse -->
+        <div id="strategy-parsed-result" style="display:none"></div>
+      </div>
+
+      <!-- ── Saved strategies list ─────────────────────────────────────── -->
+      <div class="strategy-list-section">
+        <div class="strategy-list-header">
+          <h3 class="strategy-list-title">Saved Strategies</h3>
+          <button class="btn btn-secondary btn-sm" id="btn-run-strategies"
+                  onclick="evaluateStrategies()">
+            &#9654; Run Strategies Now
+          </button>
+        </div>
+        <!-- Populated by loadStrategies() via XHR -->
+        <div id="strategy-list">
+          <div class="strategy-empty">No strategies saved yet. Add one above.</div>
+        </div>
+      </div>
+
+      <!-- ── Evaluation results ─────────────────────────────────────────── -->
+      <div id="strategy-eval-results" style="display:none"></div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════
+       AI PORTFOLIO REPORT OUTPUT
+       ══════════════════════════════════════════════════ -->
+  <div class="panel" id="ai-report-panel" style="display:none">
+    <div class="panel-header">
+      <h2>
+        <svg class="panel-icon" width="15" height="15" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <path d="M9 9h6M9 12h6M9 15h4"/>
+        </svg>
+        AI Portfolio Report
+      </h2>
+      <span class="panel-meta">Powered by Groq · LLaMA 3</span>
+    </div>
+    <div class="panel-body" id="ai-report-body">
+      <!-- Filled by JS -->
+    </div>
+  </div>
+
+</main>
+
+<!-- ══════════════════════════════════════════════════════
+     NOTE MODAL  — add a personal note to a holding
+     ══════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="edit-modal" role="dialog" aria-modal="true"
+     aria-labelledby="edit-modal-title">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="edit-modal-title">Add Note</h3>
+      <button class="modal-close" onclick="closeEditModal()" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label for="edit-notes">Personal Note</label>
+        <textarea id="edit-notes" rows="4" maxlength="300"
+          placeholder="e.g. Bought for long term, tracking for dividend…"
+          style="resize:vertical"></textarea>
+        <span style="font-size:.68rem;color:var(--text-dim);margin-top:.3rem;display:block">
+          Stored locally — does not affect your Zerodha positions.
+        </span>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeEditModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEdit()">Save Note</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     ANALYSIS DETAIL MODAL
+     Shows yfinance metrics, SMA signals, recommendation
+     ══════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="detail-modal" role="dialog" aria-modal="true"
+     aria-labelledby="detail-modal-title">
+  <div class="modal modal-wide">
+    <div class="modal-header">
+      <h3 id="detail-modal-title">Stock Analysis</h3>
+      <button class="modal-close" onclick="closeDetailModal()" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body" id="detail-modal-body">
+      <div class="analysis-placeholder">
+        <span class="spinner spinner-lg"></span>
+        <p style="margin-top:.75rem">Fetching market data…</p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeDetailModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     BULK ANALYSIS LOADING OVERLAY
+     Shown while "Refresh Analysis" iterates all tickers
+     ══════════════════════════════════════════════════════ -->
+<div class="loading-overlay" id="bulk-overlay">
+  <div class="loading-box">
+    <span class="spinner spinner-lg"></span>
+    <div class="progress-text" id="bulk-progress-text">Starting analysis…</div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar-fill" id="bulk-progress-bar" style="width:0%"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container (Assignment 2: user feedback) -->
+<div id="toast-container" aria-live="polite"></div>
+
+<!-- React mount point -->
+<div id="react-root"></div>
+
+<!-- Existing dashboard logic (non-React) -->
+<script src="dashboard.js"></script>
+
+<!-- React 18 + Babel CDN (no build tools required) -->
+<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<!-- React components (JSX transformed by Babel in the browser) -->
+<script type="text/babel" src="components.js"></script>
+<script type="text/babel" src="app.js"></script>
+</body>
+</html>

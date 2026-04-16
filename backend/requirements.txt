@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+yfinance
+python-dotenv
+anthropic
+groq
+jugaad-trader
+pyotp
