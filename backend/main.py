@@ -33,6 +33,7 @@ from portfolio import _replace_with_zerodha
 from portfolio import router as portfolio_router
 from analysis  import router as analysis_router
 from strategy_controller import router as strategy_router
+from paper_trading import router as paper_router
 
 # ── App ────────────────────────────────────────────────────────────────────────
 app = FastAPI(
@@ -59,6 +60,7 @@ if os.path.isdir(frontend_path):
 app.include_router(portfolio_router, prefix="/api/portfolio",  tags=["Portfolio"])
 app.include_router(analysis_router,  prefix="/api/analyze",    tags=["Analysis"])
 app.include_router(strategy_router,  prefix="/api/strategies", tags=["Strategies"])
+app.include_router(paper_router,     prefix="/api/paper",      tags=["Paper Trading"])
 
 # ── Thread pool for blocking yfinance calls ────────────────────────────────────
 # Running yfinance (which does HTTP) inside async code would block the event

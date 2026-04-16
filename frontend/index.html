@@ -280,6 +280,158 @@
   </div>
 
   <!-- ══════════════════════════════════════════════════
+       PAPER TRADING DESK
+       ══════════════════════════════════════════════════ -->
+  <div class="panel" id="paper-trading-panel">
+    <div class="panel-header">
+      <h2>
+        <svg class="panel-icon" width="15" height="15" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8M12 17v4"/>
+          <path d="M6 8h.01M9 8h6"/>
+          <path d="M6 11h.01M9 11h6M6 14h.01M9 14h3"/>
+        </svg>
+        Paper Trading Desk
+      </h2>
+      <div class="panel-header-right">
+        <div class="paper-cash-display">
+          <span class="paper-cash-label">Virtual Cash</span>
+          <span class="paper-cash-value" id="paper-cash-balance">—</span>
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="resetPaperAccount()">Reset Account</button>
+      </div>
+    </div>
+
+    <div class="panel-body">
+      <div class="paper-two-col">
+
+        <!-- LEFT: Execute Trade form -->
+        <div class="paper-trade-form-wrap">
+          <div class="paper-section-title">Execute Trade</div>
+
+          <div class="form-group" style="margin-bottom:.7rem">
+            <label for="paper-ticker">Ticker Symbol</label>
+            <input id="paper-ticker" type="text" list="nse-suggestions"
+                   placeholder="e.g. INFY.NS" maxlength="12"
+                   autocomplete="off" spellcheck="false"
+                   oninput="onPaperTickerInput(this.value)" />
+            <div class="paper-price-hint" id="paper-price-hint" style="display:none">
+              <span class="paper-price-hint-label">Live:</span>
+              <span id="paper-live-price-val" class="paper-price-hint-val">—</span>
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:.7rem">
+            <label>Trade Type</label>
+            <div class="paper-type-toggle">
+              <button class="paper-type-btn paper-type-buy paper-type-active"
+                      id="paper-type-buy" onclick="setPaperTradeType('BUY')">BUY</button>
+              <button class="paper-type-btn paper-type-sell"
+                      id="paper-type-sell" onclick="setPaperTradeType('SELL')">SELL</button>
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:.7rem">
+            <label for="paper-qty">Quantity</label>
+            <input id="paper-qty" type="number" min="1" step="1"
+                   placeholder="Number of shares"
+                   oninput="updatePaperEstimate()" />
+          </div>
+
+          <div class="paper-estimate" id="paper-estimate" style="display:none">
+            <span class="paper-estimate-label">Est. Total</span>
+            <span id="paper-estimate-val" class="paper-estimate-val">—</span>
+          </div>
+
+          <button class="btn btn-primary" id="paper-execute-btn"
+                  style="width:100%;margin-top:.65rem"
+                  onclick="paperExecuteClicked()">
+            Execute Trade
+          </button>
+
+          <div class="paper-trade-msg" id="paper-trade-msg" style="display:none"></div>
+        </div>
+
+        <!-- RIGHT: Open Positions -->
+        <div class="paper-positions-wrap">
+          <div class="paper-positions-top">
+            <div class="paper-section-title">Open Positions</div>
+            <div class="paper-port-stats">
+              <div class="paper-port-stat">
+                <span class="paper-port-stat-label">Portfolio</span>
+                <span id="paper-portfolio-value" class="paper-port-stat-val">—</span>
+              </div>
+              <div class="paper-port-stat">
+                <span class="paper-port-stat-label">Unrealised P&amp;L</span>
+                <span id="paper-total-pl" class="paper-port-stat-val">—</span>
+              </div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <div class="paper-empty-state" id="paper-positions-empty">
+              No open positions. Execute your first trade.
+            </div>
+            <table id="paper-positions-table" style="display:none">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th class="right">Qty</th>
+                  <th class="right">Entry ₹</th>
+                  <th class="right">Current ₹</th>
+                  <th class="right">P&amp;L</th>
+                  <th class="right">P&amp;L %</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="paper-positions-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Trade History (collapsed by default) -->
+      <div class="paper-history-section">
+        <button class="paper-history-toggle" id="paper-history-toggle"
+                onclick="toggleTradeHistory()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2.5"
+               stroke-linecap="round" class="paper-chevron" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+          Trade History
+          <span class="paper-history-meta" id="paper-history-meta"></span>
+        </button>
+        <div id="paper-history-body" style="display:none">
+          <div class="table-wrap">
+            <table id="paper-history-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Type</th>
+                  <th class="right">Qty</th>
+                  <th class="right">Entry ₹</th>
+                  <th class="right">Realised P&amp;L</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody id="paper-history-tbody">
+                <tr class="row-empty"><td colspan="6">No closed trades yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="paper-history-footer" id="paper-history-footer" style="display:none">
+            <span class="paper-history-footer-label">Total Realised P&L</span>
+            <span id="paper-total-realised-pl">—</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════
        AI PORTFOLIO REPORT OUTPUT
        ══════════════════════════════════════════════════ -->
   <div class="panel" id="ai-report-panel" style="display:none">

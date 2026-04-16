@@ -1494,6 +1494,411 @@ function renderEvalRow(t, triggered) {
   );
 }
 
+/* ═════════════════════════════════════════════════════════════════════════
+   PAPER TRADING DESK          Assignment 3: XMLHttpRequest AJAX pattern
+   ═════════════════════════════════════════════════════════════════════════ */
+
+var _paperTradeType      = "BUY";   // "BUY" or "SELL"
+var _paperLivePrice      = null;    // last fetched live price
+var _paperTickerDebounce = null;    // debounce timer
+
+/* ── loadPaperAccount ─────────────────────────────────────────────────────
+   Assignment 3: XMLHttpRequest AJAX pattern
+   GET /api/paper/account → update cash balance, portfolio value, P&L
+   ───────────────────────────────────────────────────────────────────────── */
+function loadPaperAccount() {
+  // Assignment 3: XMLHttpRequest AJAX pattern
+  var req = new XMLHttpRequest();
+  req.open("GET", API + "/paper/account", true);
+  req.setRequestHeader("Content-Type", "application/json");
+
+  req.onreadystatechange = function () {
+    if (req.readyState !== 4) return;
+    if (req.status >= 200 && req.status < 300) {
+      var data = JSON.parse(req.responseText);
+
+      var cashEl = document.getElementById("paper-cash-balance");
+      if (cashEl) cashEl.textContent = "₹" + fmt(data.virtual_cash);
+
+      var pvEl = document.getElementById("paper-portfolio-value");
+      if (pvEl) pvEl.textContent = "₹" + fmt(data.total_portfolio_value);
+
+      var plEl = document.getElementById("paper-total-pl");
+      if (plEl) {
+        var pl   = data.total_pl;
+        var sign = pl >= 0 ? "+" : "";
+        plEl.textContent = sign + "₹" + fmt(pl);
+        plEl.className   = "paper-port-stat-val " + (pl >= 0 ? "gain-positive" : "gain-negative");
+      }
+    }
+  };
+  req.send();
+}
+
+/* ── loadPaperPositions ───────────────────────────────────────────────────
+   Assignment 3: XMLHttpRequest AJAX pattern
+   GET /api/paper/positions → render open positions table
+   ───────────────────────────────────────────────────────────────────────── */
+function loadPaperPositions() {
+  // Assignment 3: XMLHttpRequest AJAX pattern
+  var req = new XMLHttpRequest();
+  req.open("GET", API + "/paper/positions", true);
+  req.setRequestHeader("Content-Type", "application/json");
+
+  req.onreadystatechange = function () {
+    if (req.readyState !== 4) return;
+    if (req.status >= 200 && req.status < 300) {
+      renderPaperPositions(JSON.parse(req.responseText));
+    }
+  };
+  req.send();
+}
+
+function renderPaperPositions(positions) {
+  var emptyEl = document.getElementById("paper-positions-empty");
+  var tableEl = document.getElementById("paper-positions-table");
+  var tbody   = document.getElementById("paper-positions-tbody");
+
+  if (!positions || positions.length === 0) {
+    if (emptyEl) emptyEl.style.display = "block";
+    if (tableEl) tableEl.style.display = "none";
+    return;
+  }
+
+  if (emptyEl) emptyEl.style.display = "none";
+  if (tableEl) tableEl.style.display = "table";
+
+  var html = "";
+  positions.forEach(function (pos) {
+    var plAbs  = pos.pl_abs;
+    var plPct  = pos.pl_pct;
+    var plCls  = plAbs >= 0 ? "gain-positive" : "gain-negative";
+    var plSign = plAbs >= 0 ? "+" : "";
+
+    html +=
+      '<tr class="row-animate">' +
+      '<td>' + makeTickerBadge(pos.ticker) + '</td>' +
+      '<td class="right">' + pos.quantity + '</td>' +
+      '<td class="right">₹' + fmtPrice(pos.entry_price)   + '</td>' +
+      '<td class="right">₹' + fmtPrice(pos.current_price) + '</td>' +
+      '<td class="right ' + plCls + '">' + plSign + '₹' + fmt(plAbs)  + '</td>' +
+      '<td class="right ' + plCls + '">' + plSign + plPct + '%</td>' +
+      '<td>' +
+      '  <button class="btn btn-danger btn-sm"' +
+      '    onclick="quickSellAll(\'' + escHtml(pos.ticker) + '\',' + pos.quantity + ')">' +
+      '    Sell All' +
+      '  </button>' +
+      '</td>' +
+      '</tr>';
+  });
+
+  if (tbody) tbody.innerHTML = html;
+}
+
+/* ── executePaperTrade ────────────────────────────────────────────────────
+   Assignment 3: XMLHttpRequest AJAX pattern
+   POST /api/paper/trade → confirm or show error, reload account + positions
+   ───────────────────────────────────────────────────────────────────────── */
+function executePaperTrade(ticker, type, quantity) {
+  // Assignment 3: XMLHttpRequest AJAX pattern
+  var msgEl = document.getElementById("paper-trade-msg");
+  var btn   = document.getElementById("paper-execute-btn");
+
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Executing…'; }
+  if (msgEl) { msgEl.style.display = "none"; }
+
+  var req = new XMLHttpRequest();
+  req.open("POST", API + "/paper/trade", true);
+  req.setRequestHeader("Content-Type", "application/json");
+
+  req.onreadystatechange = function () {
+    if (req.readyState !== 4) return;
+
+    if (btn) { btn.disabled = false; btn.textContent = "Execute Trade"; }
+
+    if (req.status >= 200 && req.status < 300) {
+      var data = JSON.parse(req.responseText);
+
+      if (msgEl) {
+        msgEl.style.display = "block";
+        msgEl.className     = "paper-trade-msg paper-trade-success";
+        msgEl.innerHTML =
+          '<strong>' + escHtml(data.message) + '</strong><br>' +
+          'New balance: <strong>₹' + fmt(data.new_cash_balance) + '</strong>';
+      }
+      showToast(data.message, "success");
+
+      /* Clear form inputs */
+      var qtyEl = document.getElementById("paper-qty");
+      if (qtyEl) qtyEl.value = "";
+      _paperLivePrice = null;
+      updatePaperEstimate();
+
+      loadPaperAccount();
+      loadPaperPositions();
+
+    } else {
+      var errMsg = "Trade failed.";
+      try { errMsg = JSON.parse(req.responseText).detail || errMsg; } catch (e) {}
+
+      if (msgEl) {
+        msgEl.style.display = "block";
+        msgEl.className     = "paper-trade-msg paper-trade-error";
+        msgEl.innerHTML     = '<strong>Error:</strong> ' + escHtml(errMsg);
+      }
+      showToast(errMsg, "error");
+    }
+  };
+
+  req.send(JSON.stringify({ ticker: ticker, trade_type: type, quantity: parseInt(quantity, 10) }));
+}
+
+/* ── loadTradeHistory ─────────────────────────────────────────────────────
+   Assignment 3: XMLHttpRequest AJAX pattern
+   GET /api/paper/history → render closed trades table + total P&L
+   ───────────────────────────────────────────────────────────────────────── */
+function loadTradeHistory() {
+  // Assignment 3: XMLHttpRequest AJAX pattern
+  var req = new XMLHttpRequest();
+  req.open("GET", API + "/paper/history", true);
+  req.setRequestHeader("Content-Type", "application/json");
+
+  req.onreadystatechange = function () {
+    if (req.readyState !== 4) return;
+    if (req.status >= 200 && req.status < 300) {
+      renderTradeHistory(JSON.parse(req.responseText));
+    }
+  };
+  req.send();
+}
+
+function renderTradeHistory(data) {
+  var tbody  = document.getElementById("paper-history-tbody");
+  var footer = document.getElementById("paper-history-footer");
+  var meta   = document.getElementById("paper-history-meta");
+
+  var trades = data.trades || [];
+
+  if (meta) {
+    meta.textContent = trades.length
+      ? "(" + trades.length + " closed trade" + (trades.length !== 1 ? "s" : "") + ")"
+      : "(no trades yet)";
+  }
+
+  if (trades.length === 0) {
+    if (tbody)  tbody.innerHTML    = '<tr class="row-empty"><td colspan="6">No closed trades yet.</td></tr>';
+    if (footer) footer.style.display = "none";
+    return;
+  }
+
+  var html = "";
+  trades.forEach(function (t) {
+    var pl     = t.profit_loss || 0;
+    var plCls  = pl >= 0 ? "gain-positive" : "gain-negative";
+    var plSign = pl >= 0 ? "+" : "";
+    var dateStr = t.timestamp ? t.timestamp.slice(0, 10) : "—";
+
+    html +=
+      '<tr class="row-animate">' +
+      '<td>' + makeTickerBadge(t.ticker) + '</td>' +
+      '<td>' + makeRecPill(t.trade_type)  + '</td>' +
+      '<td class="right">' + t.quantity + '</td>' +
+      '<td class="right">₹' + fmtPrice(t.entry_price) + '</td>' +
+      '<td class="right ' + plCls + '">' + plSign + '₹' + fmt(pl) + '</td>' +
+      '<td style="color:var(--text-muted);font-size:.76rem">' + escHtml(dateStr) + '</td>' +
+      '</tr>';
+  });
+
+  if (tbody) tbody.innerHTML = html;
+
+  var totalPl  = data.total_pl || 0;
+  var totCls   = totalPl >= 0 ? "gain-positive" : "gain-negative";
+  var totSign  = totalPl >= 0 ? "+" : "";
+
+  var plEl = document.getElementById("paper-total-realised-pl");
+  if (plEl) {
+    plEl.textContent = totSign + "₹" + fmt(totalPl);
+    plEl.className   = totCls;
+  }
+  if (footer) footer.style.display = "flex";
+}
+
+/* ── resetPaperAccount ────────────────────────────────────────────────────
+   Assignment 3: XMLHttpRequest AJAX pattern
+   POST /api/paper/reset → wipe trades, restore ₹1,00,000
+   ───────────────────────────────────────────────────────────────────────── */
+function resetPaperAccount() {
+  if (!confirm("Reset all paper trades and restore ₹1,00,000 virtual cash?")) return;
+
+  // Assignment 3: XMLHttpRequest AJAX pattern
+  var req = new XMLHttpRequest();
+  req.open("POST", API + "/paper/reset", true);
+  req.setRequestHeader("Content-Type", "application/json");
+
+  req.onreadystatechange = function () {
+    if (req.readyState !== 4) return;
+    if (req.status >= 200 && req.status < 300) {
+      showToast("Paper account reset. ₹1,00,000 restored.", "success");
+      /* Clear form */
+      var tickerEl = document.getElementById("paper-ticker");
+      var qtyEl    = document.getElementById("paper-qty");
+      var msgEl    = document.getElementById("paper-trade-msg");
+      if (tickerEl) tickerEl.value = "";
+      if (qtyEl)    qtyEl.value    = "";
+      if (msgEl)    msgEl.style.display = "none";
+      _paperLivePrice = null;
+      updatePaperEstimate();
+      /* Hide price hint */
+      var hintEl = document.getElementById("paper-price-hint");
+      if (hintEl) hintEl.style.display = "none";
+      loadPaperAccount();
+      loadPaperPositions();
+      loadTradeHistory();
+    } else {
+      showToast("Reset failed.", "error");
+    }
+  };
+  req.send();
+}
+
+/* ── Paper trade form helpers ─────────────────────────────────────────────── */
+
+function setPaperTradeType(type) {
+  _paperTradeType = type;
+  var buyBtn  = document.getElementById("paper-type-buy");
+  var sellBtn = document.getElementById("paper-type-sell");
+  if (!buyBtn || !sellBtn) return;
+
+  if (type === "BUY") {
+    buyBtn.classList.add("paper-type-active");
+    sellBtn.classList.remove("paper-type-active");
+  } else {
+    sellBtn.classList.add("paper-type-active");
+    buyBtn.classList.remove("paper-type-active");
+  }
+}
+
+function onPaperTickerInput(val) {
+  var ticker   = val.trim().toUpperCase();
+  var hintEl   = document.getElementById("paper-price-hint");
+  var priceVal = document.getElementById("paper-live-price-val");
+
+  _paperLivePrice = null;
+  updatePaperEstimate();
+
+  if (!ticker || ticker.length < 2) {
+    if (hintEl) hintEl.style.display = "none";
+    return;
+  }
+
+  if (hintEl) hintEl.style.display = "flex";
+  if (priceVal) priceVal.textContent = "fetching…";
+
+  /* Debounce: fire 700 ms after user stops typing */
+  clearTimeout(_paperTickerDebounce);
+  _paperTickerDebounce = setTimeout(function () {
+    fetchPaperLivePrice(ticker, function (price) {
+      _paperLivePrice = price;
+      if (priceVal) priceVal.textContent = price ? ("₹" + fmtPrice(price)) : "unavailable";
+      updatePaperEstimate();
+    });
+  }, 700);
+}
+
+function fetchPaperLivePrice(ticker, callback) {
+  // Assignment 3: XMLHttpRequest AJAX pattern
+  var req = new XMLHttpRequest();
+  req.open("GET", API + "/analyze/" + encodeURIComponent(ticker), true);
+  req.setRequestHeader("Content-Type", "application/json");
+
+  req.onreadystatechange = function () {
+    if (req.readyState !== 4) return;
+    if (req.status === 200) {
+      try {
+        var data  = JSON.parse(req.responseText);
+        var price = data.metrics && data.metrics.current_price ? data.metrics.current_price : null;
+        callback(price);
+      } catch (e) {
+        callback(null);
+      }
+    } else {
+      callback(null);
+    }
+  };
+  req.send();
+}
+
+function updatePaperEstimate() {
+  var qtyEl    = document.getElementById("paper-qty");
+  var estEl    = document.getElementById("paper-estimate");
+  var estValEl = document.getElementById("paper-estimate-val");
+
+  var qty = parseInt((qtyEl && qtyEl.value) || "0", 10);
+
+  if (!_paperLivePrice || !qty || qty <= 0) {
+    if (estEl) estEl.style.display = "none";
+    return;
+  }
+
+  var total = Math.round(_paperLivePrice * qty * 100) / 100;
+  if (estEl)    estEl.style.display    = "flex";
+  if (estValEl) estValEl.textContent   = "₹" + fmt(total);
+}
+
+function paperExecuteClicked() {
+  var tickerEl = document.getElementById("paper-ticker");
+  var qtyEl    = document.getElementById("paper-qty");
+  var msgEl    = document.getElementById("paper-trade-msg");
+
+  var ticker = (tickerEl && tickerEl.value.trim().toUpperCase()) || "";
+  var qty    = parseInt((qtyEl && qtyEl.value) || "0", 10);
+
+  if (msgEl) { msgEl.style.display = "none"; }
+
+  if (!ticker) {
+    if (msgEl) {
+      msgEl.style.display = "block";
+      msgEl.className     = "paper-trade-msg paper-trade-error";
+      msgEl.textContent   = "Please enter a ticker symbol.";
+    }
+    return;
+  }
+  if (!qty || qty < 1) {
+    if (msgEl) {
+      msgEl.style.display = "block";
+      msgEl.className     = "paper-trade-msg paper-trade-error";
+      msgEl.textContent   = "Please enter a valid quantity (≥ 1).";
+    }
+    return;
+  }
+
+  executePaperTrade(ticker, _paperTradeType, qty);
+}
+
+function quickSellAll(ticker, quantity) {
+  /* Pre-fill the form so the user can see what's happening */
+  var tickerEl = document.getElementById("paper-ticker");
+  var qtyEl    = document.getElementById("paper-qty");
+  if (tickerEl) tickerEl.value = ticker;
+  if (qtyEl)    qtyEl.value    = quantity;
+  setPaperTradeType("SELL");
+
+  executePaperTrade(ticker, "SELL", quantity);
+}
+
+function toggleTradeHistory() {
+  var body      = document.getElementById("paper-history-body");
+  var toggleBtn = document.getElementById("paper-history-toggle");
+  if (!body) return;
+
+  var isOpen = body.style.display !== "none";
+  body.style.display = isOpen ? "none" : "block";
+  if (toggleBtn) toggleBtn.classList.toggle("paper-history-open", !isOpen);
+
+  /* Load on first expand */
+  if (!isOpen) loadTradeHistory();
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    INIT  (Assignment 3: trigger XHR on page load + Assignment 5: open WS)
    ───────────────────────────────────────────────────────────────────────── */
@@ -1509,5 +1914,7 @@ window.onload = function () {
   loadHoldings();
   loadSummary();
   loadStrategies();
+  loadPaperAccount();
+  loadPaperPositions();
   connectWebSocket();
 };
